@@ -1,10 +1,16 @@
 import Message from "../model/messageSchema.js";
 import Chat from "../model/chatSchema.js";
+import mongoose from "mongoose";
+import { geminiResponse } from "../services/geminiService.js";
+import { buildMsgForAi } from "../utils/chatContent.js";
+import { resetUsageIfNeeded,hasTokenLimitReached,addUserTokenUsage } from "../utils/userUsage.js";
+import {addChatTokenUsage } from "../utils/tokenUsage.js"
+import { updateSummaryIfNeeded } from "../services/summaryServices.js";
 
 export const getMessage= async(req,res)=>{
 
-    try{
-        const {chatId}=req.params;
+    try{ 
+        const {chatId} =req.params;
 
         const chat = await Chat.findOne({
             _id : chatId,
@@ -17,7 +23,7 @@ export const getMessage= async(req,res)=>{
             });
         }
         
-        const messages = Message.find({
+        const messages = await Message.find({
             chatId
         }).sort({createdAt:1});
 
@@ -36,52 +42,128 @@ export const getMessage= async(req,res)=>{
     }
 }
 
-export const sendMessage= async(req,res)=>{
-    try{
-        const {content} = req.body;
-        const {chatId} = req.params;
+export const sendMessage = async (req, res) => {
+  try {
+    const { chatId } = req.params;
+    const { content, model } = req.body;
 
-        if(!content || content.trim()==""){
-            return res.status(400).json({
-                message:"heyy!!... You didnt written anything"
-            })
+    // 1. Validate message content
+    if (!content || content.trim() === "") {
+      return res.status(400).json({
+        message: "Message content is required"
+      });
+    }
+
+    let chat;
+ 
+    await resetUsageIfNeeded(req.user);
+
+    if(hasTokenLimitReached(req.user)){
+      return res.status(429).json(
+        {
+          message: "your todays uasage limit is reached",
+          usage: req.user.usage
         }
+      );
+    }
 
-        const chat = await Chat.findOne({
-            _id:chatId,
-            userId: req.user._id
-        })
-
-        if(!chat){
-            return res.status(404).json({
-                message:"user corresponding to this chat not found"
+    // 2. Existing chat case
+    if (chatId) {
+      // Check valid MongoDB ObjectId
+        if (!mongoose.Types.ObjectId.isValid(chatId)) {
+            return res.status(400).json({
+            message: "Invalid chat id"
             });
         }
 
-        const msg = await Message.create({
-            userId:req.user._id,
-            chatId:chatId,
-            role:"user",
-            content:content
-        })
-
-        const DummyReply = "i love amu"
-
-        const reply = await Message.create({
-            userId:req.user._id,
-            chatId:chatId,
-            role:"assistant",
-            content:DummyReply
-        })
-
-        res.status(201).json({
-            message:DummyReply
-        })
-    }
-    catch(err){
-        console.log(err);
-        res.status(500).json({
-            message:"internal server error"
+        chat = await Chat.findOne({
+            _id: chatId,
+            userId: req.user._id
         });
+
+        if (!chat) {
+            return res.status(404).json({
+            message: "Chat not found"
+        });
+      }
     }
-}
+    else {
+      if (!model) {
+        return res.status(400).json({
+          message: "Model is required for new chat"
+        });
+      }
+
+      chat = await Chat.create({
+        userId: req.user._id,
+        model,
+        topic: content.trim().slice(0, 40)
+      });
+    }
+
+    // our new logic
+
+    const oldMessage =  await Message.find({
+      chatId: chat._id
+    })
+      .sort({createdAt : 1})
+      .skip(chat.summarizedTillMessageNumber)
+
+
+    const message = await buildMsgForAi({
+      chat,
+      oldMessage,
+      currentMessage : content.trim()
+    })
+    const {aiReply,usage} = await geminiResponse({model,message});
+
+        // 4. Save user message
+    const userMessage = await Message.create({
+      chatId: chat._id,
+      userId: req.user._id,
+      role : "user",
+      content: content.trim()
+    });
+
+
+    // 6. Save assistant message
+    const assistantMessage = await Message.create({
+      chatId: chat._id,
+      userId: req.user._id,
+      role: "assistant",
+      content: aiReply
+    });
+
+    await updateSummaryIfNeeded(chat._id);
+    // 7. Update chat metadata
+    chat.messageCount += 2;
+
+    // If topic is still default, update it from first message
+    if (chat.topic === "New Chat") {
+      chat.topic = content.trim().slice(0, 40);
+    }
+
+    
+    await addChatTokenUsage(chat, usage);
+    await addUserTokenUsage(req.user, usage.totalTokens);
+
+    await chat.save();
+
+    // 8. Send response
+    res.status(201).json({
+      message: "Message sent successfully",
+      chatId: chat._id,
+      userMessage,
+      assistantMessage
+    });
+
+       
+
+  } 
+  catch (err) {
+    console.log(err)
+    res.status(500).json({
+      message: "Internal server error"
+    });
+  }
+}; 

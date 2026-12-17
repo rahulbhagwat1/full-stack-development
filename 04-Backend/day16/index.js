@@ -1,4 +1,4 @@
-import connectDB from "./config/database";
+import connectDB from "./config/database.js";
 import e from "express";
 import dotenv from "dotenv";
 import userRouter from "./routes/userRouter.js";

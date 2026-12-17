@@ -1,25 +1,11 @@
 import User from "../model/userSchema.js";
-import jwt from "jsonwebtoken";
+import Chat from "../model/chatSchema.js";
+import Message from "../model/messageSchema.js";
+import { CreateToken,cookieOption } from "../utils/createToken.js";
 import bcrypt from "bcrypt";
 import { signUpSchema ,loginSchema } from "../validator/userValidator.js";
 
 
-
-const CreateToken = (id,email)=>{
-    if(process.env.TOKEN_KEY){
-        const token = jwt.sign({id,email},process.env.TOKEN_KEY,{expiresIn:"1h"});
-        return token;
-    }
-    else{ 
-        throw new Error("JWT Secret key is Missing");
-    }
-}
-
-const cookieOption={
-    httpOnly:true,
-    secure:false,
-    maxAge:60*60*1000
-}
     
 
 
@@ -27,7 +13,7 @@ export const signup= async(req,res)=>{
     try{
 
         const validateUser = signUpSchema.safeParse(req.body);
-        if(!validateUser){
+        if(!validateUser.success){
             return res.status(400).json({
                 message : validateUser.error.issues[0].message
             });
@@ -44,11 +30,11 @@ export const signup= async(req,res)=>{
 
         const hashpassword =await bcrypt.hash(password,12);
 
-        const userCreated= User.create({
+        const userCreated= await User.create({
             name,
             age,
             email,
-            hashpassword
+            password:hashpassword
         });
 
         const token = CreateToken(userCreated._id,userCreated.email);
@@ -114,7 +100,7 @@ export const login= async(req,res)=>{
 
 }
 
-export const logout= async()=>{
+export const logout= async(req,res)=>{
     res.clearCookie("token",{
         httpOnly:true,
         secure:false
@@ -125,7 +111,7 @@ export const logout= async()=>{
     });
 }
 
-export const profile= async()=>{
+export const profile= async(req,res)=>{
     try{
         res.status(200).json({
             name:req.user.name,
@@ -133,6 +119,7 @@ export const profile= async()=>{
             usage: req.user.usage,
             email: req.user.email
         })
+
 
     }
     catch(err){
@@ -144,18 +131,41 @@ export const profile= async()=>{
     }
 }
 
-export const Delete = async(req,res)=>{
+export const Delete = async (req,res)=>{
     try{
-        req.user.isDeleted=true
-        await req.user.save();
-        res.status(200).json({
-            message:"your profile deleted succesfully"
-        })
+        
+        // find all the chatID which belong to user
+
+        // Delete all the messages which belongs to the chatID: Messages Delete
+        // Delete all the chatID which belong to this user: Delete wo ChatID; user belong
+        // Delete user Profile: is user By its ID
+    const userId = req.user._id;
+
+
+    await Message.deleteMany({
+      userId
+    });
+
+    await Chat.deleteMany({
+      userId
+    });
+
+    await User.deleteOne({
+      _id: userId
+    });
+
+    res.clearCookie("token", {
+      httpOnly: true,
+      secure: false,
+    });
+
+    res.status(200).json({
+      message: "Account deleted successfully"
+    });
     }
     catch(err){
-        console.log(err);
         res.status(500).json({
-            message:"Internal Server Error"
+            messages: "Internal Server Error"
         })
     }
 }

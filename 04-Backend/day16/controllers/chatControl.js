@@ -9,7 +9,7 @@ import Message from "../model/messageSchema.js";
 
 export const createChat = async(req,res)=>{
     try{
-        const model = req.body;
+        const { model } = req.body;
         if(!model){
             return res.status(400).json({
                 message:"select the model"
@@ -40,7 +40,7 @@ export const createChat = async(req,res)=>{
 export const recentChat = async(req,res)=>{
     try{
 
-        recentChat = await Chat.find({userId:req.user._id}).select("topic updatedAt").sort({updatedAt:-1}).limit(20);
+        const recentChat = await Chat.find({userId:req.user._id}).select("topic updatedAt").sort({updatedAt:-1}).limit(20);
         res.json(recentChat);
 
     }
@@ -55,8 +55,7 @@ export const recentChat = async(req,res)=>{
 export const getSingleChat = async(req,res)=>{
     try{
         const {chatId}=req.params;
-        const chat = await Chat.findOne({_id:chatId , userId:req.user_id});
-
+        const chat = await Chat.findOne({_id:chatId , userId:req.user._id});
         if(!chat){
             return res.status(404).json({
                 message:"not found"
@@ -81,8 +80,8 @@ export const getSingleChat = async(req,res)=>{
 
 export const deleteChat = async(req,res)=>{
     try{
-        const chatId=req.params;
-        const chat = await Chat.findOne({_id:chatId , userId:req.user_id});
+        const {chatId}=req.params;
+        const chat = await Chat.findOne({_id:chatId , userId:req.user._id});
 
         if(!chat){
             return res.status(404).json({

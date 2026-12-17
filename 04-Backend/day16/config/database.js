@@ -1,8 +1,9 @@
 import mongoose from "mongoose";
+import "dotenv/config";
 
 const connectDB= async()=>{
     await mongoose.connect(process.env.MONGO_URL);
     console.log("Database connected Succsesfully");
 }
 
-export default connectDB;
+export default connectDB;  

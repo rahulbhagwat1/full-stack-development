@@ -13,6 +13,10 @@ const app = e();
 app.use(e.json());
 app.use(cookieParser());
 
+app.use("/",(req,res)=>{
+    res.json("halu amuu")
+})
+
 app.use("/user", userRouter);
 app.use("/message",messageRouter);
 app.use("/chat",chatRouter);

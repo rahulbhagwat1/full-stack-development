@@ -1,10 +1,12 @@
 import express from "express";
 import authUserMiddleware from "../middleware/authUserMiddleware.js";
 import { getMessage,sendMessage } from "../controllers/messageControl.js";
+import rateLimiter from "../middleware/rateLimiter.js";
 
 const messageRouter = express.Router();
 
 messageRouter.use(authUserMiddleware);
+messageRouter.use(rateLimiter);
 
 messageRouter.post("/",sendMessage);
 messageRouter.get("/:chatId",getMessage);

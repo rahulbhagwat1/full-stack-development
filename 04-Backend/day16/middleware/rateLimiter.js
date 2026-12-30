@@ -1,8 +1,11 @@
-import { redisClient } from "../config/redis";
+import { redisClient } from "../config/redis.js";
 
 const rateLimiter = async (req ,res , next) =>{
     try{
-        const key = `rate_limit :ip:${userId}`;
+
+        const userId = req.userId ;
+
+        const key = `rate_limit:id:${userId}`;
 
         const limit = await redisClient.incr(key);
 

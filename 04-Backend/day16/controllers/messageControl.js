@@ -1,9 +1,10 @@
 import Message from "../model/messageSchema.js";
 import Chat from "../model/chatSchema.js";
 import mongoose from "mongoose";
+import {redisClient} from "../config/redis.js"
 import { geminiResponse } from "../services/geminiService.js";
 import { buildMsgForAi } from "../utils/chatContent.js";
-import { resetUsageIfNeeded,hasTokenLimitReached,addUserTokenUsage } from "../utils/userUsage.js";
+import {  addUserTokenUsage } from "../utils/userUsage.js";
 import {addChatTokenUsage } from "../utils/tokenUsage.js"
 import { updateSummaryIfNeeded } from "../services/summaryServices.js";
 
@@ -55,17 +56,7 @@ export const sendMessage = async (req, res) => {
     }
 
     let chat;
- 
-    await resetUsageIfNeeded(req.user);
 
-    if(hasTokenLimitReached(req.user)){
-      return res.status(429).json(
-        {
-          message: "your todays uasage limit is reached",
-          usage: req.user.usage
-        }
-      );
-    }
 
     // 2. Existing chat case
     if (chatId) {
@@ -147,16 +138,30 @@ export const sendMessage = async (req, res) => {
     await addChatTokenUsage(chat, usage);
     await addUserTokenUsage(req.user, usage.totalTokens);
 
+    const tokenUsed = await redisClient.incrBy(
+      req.tokenUsageKey,
+      usage.totalTokens
+    );
+
+    if(tokenUsed=== usage.totalTokens){
+      await redisClient.expire(req.tokenUsageKey,
+        Number(process.env.TOKEN_WINDOW_SECOND)
+      );
+    }
+
     await chat.save();
 
     // 8. Send response
-    res.status(201).json({
+    return res.status(201).json({
       message: "Message sent successfully",
       chatId: chat._id,
+      reply: aiReply,
+      usage,
+      tokenUsed,
+      tokenLimit: Number(process.env.TOKEN_LIMIT),
       userMessage,
       assistantMessage
     });
-
        
 
   } 

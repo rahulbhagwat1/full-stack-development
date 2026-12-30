@@ -1,5 +1,5 @@
 import jwt from "jsonwebtoken";
-import User from "../model/userSchema.js";
+import { redisClient } from "../config/redis.js";
 
 
 const authUserMiddleware = async(req,res,next)=>{
@@ -14,13 +14,20 @@ const authUserMiddleware = async(req,res,next)=>{
         }
         const payload = jwt.verify(token,process.env.TOKEN_KEY);
 
-        const existingUser = await User.findById(payload.id);
-        if(!existingUser){
-            return res.status(404).json({
-                message:"invalid Credentials or please login"
+        const blockedToken = await redisClient.get(
+            `blocklist:${token}`
+        );
+
+        if(blockedToken){
+            return res.status(401).json({
+                message:"you need to login first(token blocked after logout)"
             })
         }
-        req.user = existingUser;
+
+        req.userId = payload.id;
+        req.token = token;
+        req.tokenPayload = payload;
+
         next();
     }
     catch(err){

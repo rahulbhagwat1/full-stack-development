@@ -4,7 +4,7 @@ import Message from "../model/messageSchema.js";
 import { CreateToken,cookieOption } from "../utils/createToken.js";
 import bcrypt from "bcrypt";
 import { signUpSchema ,loginSchema } from "../validator/userValidator.js";
-
+import { redisClient } from "../config/redis.js";
 
     
 
@@ -101,14 +101,39 @@ export const login= async(req,res)=>{
 }
 
 export const logout= async(req,res)=>{
-    res.clearCookie("token",{
-        httpOnly:true,
-        secure:false
-    });
+    try{
 
-    res.status(200).json({
-        message:"logged out succesfully"
-    });
+        const token = req.token;
+        const payload = req.tokenPayload;
+
+        const currentTime = Math.floor(Date.now()/1000);
+        const remainingTime = payload.exp - currentTime ; 
+
+        if(remainingTime>0){
+            await redisClient.set(
+                `blocklist:${token}`,
+                "blocked",
+                {
+                    EX:remainingTime
+                }
+            )
+        }
+
+        res.clearCookie("token",{
+            httpOnly:true,
+            secure:false
+        });
+
+        res.status(200).json({
+            message:"logged out succesfully"
+        });
+    }
+    catch(error){
+        console.log(error);
+        res.status(500).json({
+            message: "Internal Server error(logout)"
+        })
+    }
 }
 
 export const profile= async(req,res)=>{

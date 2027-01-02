@@ -158,9 +158,7 @@ export const sendMessage = async (req, res) => {
       reply: aiReply,
       usage,
       tokenUsed,
-      tokenLimit: Number(process.env.TOKEN_LIMIT),
-      userMessage,
-      assistantMessage
+      tokenLimit: Number(process.env.TOKEN_LIMIT)
     });
        
 
